@@ -140,8 +140,8 @@ fi
 # https://github.com/pardeyke/homebrew-blackmagic (BSD-2-Clause, (c) Jonas Pardeyke).
 # Pinned version. To update, find the "downloadId" of the newest "Desktop Video" Mac entry in
 # https://www.blackmagicdesign.com/api/support/us/downloads.json
-BMD_DV_VERSION="16.5"
-BMD_DV_ID="2a7b96a4684847b8874a9704a66a0221"
+BMD_DV_VERSION="16.6"
+BMD_DV_ID="1d321868eee743d09a8b6191a2c0410e"
 
 # Every command checks its own exit code: set -e is ignored when called from "if"
 install_desktop_video() (
