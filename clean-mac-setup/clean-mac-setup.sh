@@ -3,15 +3,16 @@
 # Run: chmod +x clean-mac-setup.sh && ./clean-mac-setup.sh
 set -e
 
-# ---------- Choose optional installs up front ----------
-echo "Optional installs:"
+# ---------- Choose what to do up front ----------
+echo "Choose what to do:"
 echo "  1) Homebrew + OBS"
 echo "  2) Blackmagic Desktop Video"
 echo "  3) OBS profile 'vip-engine' (1080p50 settings)"
 echo "  4) AnyDesk (via Homebrew)"
 echo "  5) TeamViewer (via Homebrew)"
-read -r -p "Enter numbers separated by spaces (e.g. '1 2 3'), or press Enter for none: " choices
-INSTALL_OBS=false; INSTALL_DV=false; INSTALL_OBS_PROFILE=false; INSTALL_ANYDESK=false; INSTALL_TEAMVIEWER=false
+echo "  6) Mac settings (Dock, hot corners, widgets, sleep, screensaver/lock)"
+read -r -p "Enter numbers separated by spaces (e.g. '1 2 6'), or press Enter for none: " choices
+INSTALL_OBS=false; INSTALL_DV=false; INSTALL_OBS_PROFILE=false; INSTALL_ANYDESK=false; INSTALL_TEAMVIEWER=false; APPLY_MAC_SETTINGS=false
 for c in $choices; do
   case "$c" in
     1) INSTALL_OBS=true ;;
@@ -19,47 +20,55 @@ for c in $choices; do
     3) INSTALL_OBS_PROFILE=true ;;
     4) INSTALL_ANYDESK=true ;;
     5) INSTALL_TEAMVIEWER=true ;;
+    6) APPLY_MAC_SETTINGS=true ;;
     *) echo "Ignoring unknown choice: $c" ;;
   esac
 done
 
-echo "== Dock: remove all apps (Finder + Trash stay), auto-hide =="
-defaults write com.apple.dock persistent-apps -array
-defaults write com.apple.dock persistent-others -array
-defaults write com.apple.dock show-recents -bool false
-defaults write com.apple.dock autohide -bool true
-
-echo "== Hot corners: disable all =="
-for c in tl tr bl br; do
-  defaults write com.apple.dock "wvous-$c-corner" -int 1
-  defaults write com.apple.dock "wvous-$c-modifier" -int 0
-done
-
-killall Dock
-
-# Verify: on a fresh Mac the Dock can restore its old layout on restart
-dock_count() { defaults read com.apple.dock persistent-apps 2>/dev/null | grep -c tile-type || true; }
-sleep 3
-if [ "$(dock_count)" -gt 0 ]; then
-  echo "Dock not empty yet, trying again..."
+# ---------- Optional: Mac settings ----------
+apply_mac_settings() {
+  echo "== Dock: remove all apps (Finder + Trash stay), auto-hide =="
   defaults write com.apple.dock persistent-apps -array
+  defaults write com.apple.dock persistent-others -array
+  defaults write com.apple.dock show-recents -bool false
+  defaults write com.apple.dock autohide -bool true
+
+  echo "== Hot corners: disable all =="
+  for c in tl tr bl br; do
+    defaults write com.apple.dock "wvous-$c-corner" -int 1
+    defaults write com.apple.dock "wvous-$c-modifier" -int 0
+  done
+
   killall Dock
+
+  # Verify: on a fresh Mac the Dock can restore its old layout on restart
+  dock_count() { defaults read com.apple.dock persistent-apps 2>/dev/null | grep -c tile-type || true; }
   sleep 3
   if [ "$(dock_count)" -gt 0 ]; then
-    echo "WARNING: Dock still has apps. Restart the Mac and run the script again."
+    echo "Dock not empty yet, trying again..."
+    defaults write com.apple.dock persistent-apps -array
+    killall Dock
+    sleep 3
+    if [ "$(dock_count)" -gt 0 ]; then
+      echo "WARNING: Dock still has apps. Restart the Mac and run the script again."
+    fi
   fi
+
+  echo "== Desktop widgets: hide (Sonoma+) =="
+  defaults write com.apple.WindowManager StandardHideWidgets -bool true
+  defaults write com.apple.WindowManager StageManagerHideWidgets -bool true
+
+  echo "== Power: never sleep on charger (needs sudo) =="
+  sudo pmset -c sleep 0 displaysleep 0 disksleep 0
+
+  echo "== Screensaver + lock: off =="
+  defaults -currentHost write com.apple.screensaver idleTime -int 0
+  sysadminctl -screenLock off -password -   # prompts for your login password
+}
+
+if $APPLY_MAC_SETTINGS; then
+  apply_mac_settings
 fi
-
-echo "== Desktop widgets: hide (Sonoma+) =="
-defaults write com.apple.WindowManager StandardHideWidgets -bool true
-defaults write com.apple.WindowManager StageManagerHideWidgets -bool true
-
-echo "== Power: never sleep on charger (needs sudo) =="
-sudo pmset -c sleep 0 displaysleep 0 disksleep 0
-
-echo "== Screensaver + lock: off =="
-defaults -currentHost write com.apple.screensaver idleTime -int 0
-sysadminctl -screenLock off -password -   # prompts for your login password
 
 # ---------- Optional: Homebrew apps (OBS, AnyDesk, TeamViewer) ----------
 ensure_brew() {
