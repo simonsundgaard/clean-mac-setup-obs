@@ -11,8 +11,9 @@ echo "  3) OBS profile 'vip-engine' (1080p50 settings)"
 echo "  4) AnyDesk (via Homebrew)"
 echo "  5) TeamViewer (via Homebrew)"
 echo "  6) Mac settings (Dock, hot corners, widgets, sleep, screensaver/lock)"
+echo "  7) Power warning (big red banner when not on AC power for 10-20 min)"
 read -r -p "Enter numbers separated by spaces (e.g. '1 2 6'), or press Enter for none: " choices
-INSTALL_OBS=false; INSTALL_DV=false; INSTALL_OBS_PROFILE=false; INSTALL_ANYDESK=false; INSTALL_TEAMVIEWER=false; APPLY_MAC_SETTINGS=false
+INSTALL_OBS=false; INSTALL_DV=false; INSTALL_OBS_PROFILE=false; INSTALL_ANYDESK=false; INSTALL_TEAMVIEWER=false; APPLY_MAC_SETTINGS=false; INSTALL_POWER_WARNING=false
 for c in $choices; do
   case "$c" in
     1) INSTALL_OBS=true ;;
@@ -21,6 +22,7 @@ for c in $choices; do
     4) INSTALL_ANYDESK=true ;;
     5) INSTALL_TEAMVIEWER=true ;;
     6) APPLY_MAC_SETTINGS=true ;;
+    7) INSTALL_POWER_WARNING=true ;;
     *) echo "Ignoring unknown choice: $c" ;;
   esac
 done
@@ -68,6 +70,107 @@ apply_mac_settings() {
 
 if $APPLY_MAC_SETTINGS; then
   apply_mac_settings
+fi
+
+# ---------- Optional: power warning ----------
+# A LaunchAgent checks the power source every 10 min. On the second check in a row
+# that finds the Mac off AC power, a red banner covers the top third of the main
+# screen until it is clicked (it comes back at the next check while still unplugged).
+# Desktop Macs always report AC power unless a UPS is connected over USB.
+PW_LABEL="dk.dr.power-warning"
+PW_DIR="$HOME/Library/Application Support/power-warning"
+PW_PLIST="$HOME/Library/LaunchAgents/$PW_LABEL.plist"
+
+install_power_warning() (
+  mkdir -p "$PW_DIR" "$HOME/Library/LaunchAgents" || exit 1
+
+  cat > "$PW_DIR/check.sh" <<'EOF' || exit 1
+#!/bin/bash
+DIR="$HOME/Library/Application Support/power-warning"
+STATE="$DIR/off-ac-since"
+LIMIT=540   # 9 min, so the second 10-min check always warns despite launchd jitter
+
+if pmset -g ps | head -1 | grep -q "'AC Power'"; then
+  rm -f "$STATE"
+  pkill -f power-warning-window.js
+  exit 0
+fi
+
+[ -f "$STATE" ] || date +%s > "$STATE"
+if (( $(date +%s) - $(cat "$STATE") >= LIMIT )) && ! pgrep -f power-warning-window.js >/dev/null; then
+  osascript -l JavaScript "$DIR/power-warning-window.js" >/dev/null 2>&1 &
+fi
+EOF
+  chmod +x "$PW_DIR/check.sh" || exit 1
+
+  cat > "$PW_DIR/power-warning-window.js" <<'EOF' || exit 1
+ObjC.import('Cocoa');
+const app = $.NSApplication.sharedApplication;
+app.setActivationPolicy(1);                       // accessory: no Dock icon
+
+const s = $.NSScreen.mainScreen.frame;            // main screen only, never the OBS projector
+const W = s.size.width, h = s.size.height / 3;
+const rect = $.NSMakeRect(s.origin.x, s.origin.y + s.size.height - h, W, h);
+const w = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(rect, 0, 2, false);
+w.backgroundColor = $.NSColor.systemRedColor;
+w.level = 1000;                                   // above full-screen apps
+w.collectionBehavior = 1 | 256;                   // all Spaces + over full screen
+
+// Centered label; font shrinks until the text fits within 90% of the screen width
+function label(text, size, centerY) {
+  const t = $.NSTextField.labelWithString(text);
+  t.textColor = $.NSColor.whiteColor;
+  do {
+    t.font = $.NSFont.boldSystemFontOfSize(size);
+    t.sizeToFit;
+    size *= 0.95;
+  } while (t.frame.size.width > W * 0.9);
+  const f = t.frame.size;
+  t.frame = $.NSMakeRect((W - f.width) / 2, centerY - f.height / 2, f.width, f.height);
+  w.contentView.addSubview(t);
+}
+label('⚠️  STRØM IKKE TILSLUTTET  ⚠️', h / 4, h * 0.58);
+label('Klik for at lukke', h / 12, h * 0.20);
+
+// Invisible button over the whole banner: any click quits
+const b = $.NSButton.alloc.initWithFrame($.NSMakeRect(0, 0, W, h));
+b.transparent = true;
+b.target = app;
+b.action = 'terminate:';
+w.contentView.addSubview(b);
+
+w.orderFrontRegardless;
+app.run;
+EOF
+
+  # AbandonProcessGroup: otherwise launchd kills the banner when check.sh exits
+  cat > "$PW_PLIST" <<EOF || exit 1
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$PW_LABEL</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/bash</string><string>$PW_DIR/check.sh</string></array>
+  <key>StartInterval</key><integer>600</integer>
+  <key>RunAtLoad</key><true/>
+  <key>AbandonProcessGroup</key><true/>
+</dict>
+</plist>
+EOF
+  plutil -lint "$PW_PLIST" >/dev/null || exit 1
+
+  launchctl bootout "gui/$(id -u)/$PW_LABEL" 2>/dev/null || true   # reload if already installed
+  launchctl bootstrap "gui/$(id -u)" "$PW_PLIST" || exit 1
+)
+
+if $INSTALL_POWER_WARNING; then
+  echo "== Power warning =="
+  if install_power_warning; then
+    echo "Power warning installed (checks every 10 min)."
+  else
+    echo "WARNING: Power warning not installed."
+  fi
 fi
 
 # ---------- Optional: Homebrew apps (OBS, AnyDesk, TeamViewer) ----------
