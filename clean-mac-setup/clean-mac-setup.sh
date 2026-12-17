@@ -10,7 +10,7 @@ echo "  2) Blackmagic Desktop Video"
 echo "  3) OBS profile 'vip-engine' (1080p50 settings)"
 echo "  4) AnyDesk (via Homebrew)"
 echo "  5) TeamViewer (via Homebrew)"
-echo "  6) Mac settings (Dock, hot corners, widgets, sleep, screensaver/lock)"
+echo "  6) Mac settings (Dock, hot corners, widgets, click-to-show-desktop, key repeat, sleep, screensaver/lock)"
 echo "  7) Power warning (big red banner when not on AC power for 10-20 min)"
 read -r -p "Enter numbers separated by spaces (e.g. '1 2 6'), or press Enter for none: " choices
 INSTALL_OBS=false; INSTALL_DV=false; INSTALL_OBS_PROFILE=false; INSTALL_ANYDESK=false; INSTALL_TEAMVIEWER=false; APPLY_MAC_SETTINGS=false; INSTALL_POWER_WARNING=false
@@ -59,6 +59,13 @@ apply_mac_settings() {
   echo "== Desktop widgets: hide (Sonoma+) =="
   defaults write com.apple.WindowManager StandardHideWidgets -bool true
   defaults write com.apple.WindowManager StageManagerHideWidgets -bool true
+
+  echo "== Click wallpaper to show desktop: off (Sonoma+) =="
+  defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
+
+  echo "== Keyboard: fast key repeat (takes effect after log out/in) =="
+  defaults write -g InitialKeyRepeat -int 15   # delay before repeat starts (UI shortest = 15)
+  defaults write -g KeyRepeat -int 2           # repeat rate (UI fastest = 2)
 
   echo "== Power: never sleep on charger (needs sudo) =="
   sudo pmset -c sleep 0 displaysleep 0 disksleep 0
